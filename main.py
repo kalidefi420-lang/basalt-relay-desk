@@ -14,6 +14,7 @@ under MPPM(gamma=10) split scoring. Every race order is tagged mf1.<commit8>.<n>
 Stdlib only. No secrets in this file; the key arrives via environment.
 """
 import gzip
+import http.client
 import json
 import math
 import os
@@ -67,7 +68,8 @@ def http_json(url, api_key=None, payload=None, method=None):
                 if r.headers.get("Content-Encoding") == "gzip":
                     raw = gzip.decompress(raw)
                 return json.loads(raw.decode()) if raw else {}
-        except (ConnectionError, TimeoutError) as e:
+        except (ConnectionError, TimeoutError, http.client.HTTPException,
+                urllib.error.URLError) as e:
             last_err = e
             time.sleep(2 * (attempt + 1))
     raise last_err
