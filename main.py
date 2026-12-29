@@ -59,11 +59,18 @@ def http_json(url, api_key=None, payload=None, method=None):
         headers["Authorization"] = "Bearer " + api_key
     req = urllib.request.Request(url, data=data, headers=headers,
                                  method=method or ("POST" if data else "GET"))
-    with urllib.request.urlopen(req, timeout=30) as r:
-        raw = r.read()
-        if r.headers.get("Content-Encoding") == "gzip":
-            raw = gzip.decompress(raw)
-        return json.loads(raw.decode()) if raw else {}
+    last_err = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                raw = r.read()
+                if r.headers.get("Content-Encoding") == "gzip":
+                    raw = gzip.decompress(raw)
+                return json.loads(raw.decode()) if raw else {}
+        except (ConnectionError, TimeoutError) as e:
+            last_err = e
+            time.sleep(2 * (attempt + 1))
+    raise last_err
 
 
 def sig5(x):
@@ -130,8 +137,9 @@ class Bot:
 
     def positions(self):
         d = http_json(f"{API}/v1/positions", self.key)
-        rows = d.get("positions", d) if isinstance(d, dict) else d
-        return {p["symbol"]: p for p in rows if float(p.get("qty", 0)) != 0}
+        rows = d.get("items", []) if isinstance(d, dict) else d
+        return {p["symbol"]: p for p in rows
+                if isinstance(p, dict) and float(p.get("qty", 0)) != 0}
 
     def reconcile_resting(self):
         """Cancel stale tagged resting orders; never touch the mf1: bind order."""
@@ -140,7 +148,7 @@ class Bot:
         except Exception as e:
             log(f"reconcile skip {e}")
             return
-        rows = d.get("orders", d) if isinstance(d, dict) else d
+        rows = d.get("items", []) if isinstance(d, dict) else d
         now = time.time()
         for o in rows if isinstance(rows, list) else []:
             cid = str(o.get("client_order_id", ""))
